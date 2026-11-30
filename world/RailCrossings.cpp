@@ -1152,8 +1152,16 @@ track_rails::check_rail_set TTrack::check_rails( std::vector<rail_crossing> cons
 
 track_rails::switch_frog TTrack::frog() const {
 
-    switch_frog result;
     if( eType != tt_Switch || false == cut_rails( *this ) ) {
+        return {};
+    }
+    return frog_layout();
+}
+
+track_rails::switch_frog TTrack::frog_layout() const {
+
+    switch_frog result;
+    if( eType != tt_Switch || SwitchExtension == nullptr || SwitchExtension->Segments[ 0 ] == nullptr || SwitchExtension->Segments[ 1 ] == nullptr ) {
         return result;
     }
     result.side[ 0 ] = blade_side( 0 );
@@ -1197,6 +1205,22 @@ track_rails::switch_frog TTrack::frog() const {
         }
     }
     return result;
+}
+
+double TTrack::clatter_frog( int const Path ) const {
+
+    if( eType != tt_Switch || SwitchExtension == nullptr || Path < 0 || Path > 1 ) {
+        return -1.0;
+    }
+    if( m_frogclatter.stamp != s_layoutstamp ) {
+        m_frogclatter.stamp = s_layoutstamp;
+        m_frogclatter.at = { -1.0, -1.0 };
+        // a movable nose closes the flangeway the wheels would drop into
+        if( auto const layout { frog_layout() }; layout.valid && false == SwitchExtension->m_movablenose ) {
+            m_frogclatter.at = layout.at;
+        }
+    }
+    return m_frogclatter.at[ static_cast<std::size_t>( Path ) ];
 }
 
 double TTrack::blades_throw() const {

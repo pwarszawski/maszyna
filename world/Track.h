@@ -338,6 +338,10 @@ public:
     // whether a path is drawn as a straight, told by its first control vector alone
     static bool straightened( glm::dvec3 const &P1, glm::dvec3 const &Cp1, glm::dvec3 const &P2 );
     track_rails::switch_frog frog() const;
+    // where the gauge lines of the two paths of a switch cross, whether or not its frog is cut out of the rails
+    track_rails::switch_frog frog_layout() const;
+    // how far along the path of a switch the wheels run over the gap of its frog; -1 where there's none: no frog found, or a movable nose
+    double clatter_frog( int const Path ) const;
     track_rails::switch_blade const &blade( int const Path ) const;
     double blades_throw() const; // how far the tips of the blades move over between the two paths
     std::vector<track_rails::rail_crossing> rail_crossings( bool const Joined = true );
@@ -473,6 +477,12 @@ private:
         int stamp { -1 };
     };
     switch_stray m_switchstray;
+    // clatter_frog of each path, worked out once per layout
+    struct frog_clatter {
+        std::array<double, 2> at { -1.0, -1.0 };
+        int stamp { -1 };
+    };
+    mutable frog_clatter m_frogclatter;
     switch_stray const &switch_uneven();
     void settle_switch_stray();
     void settle_switch_ends();

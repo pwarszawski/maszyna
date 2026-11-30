@@ -189,6 +189,13 @@ bool global_settings::ConfigParseAudio(cParser& Parser, const std::string& token
         return true;
     }
 
+    if (token == "sound.switchclatter")
+    {
+        // yes: the wheels clatter on the joints at the ends of a switch and on its frog, no: every 10 m along it, as before
+        ParseOne(Parser, SwitchClatter);
+        return true;
+    }
+
     if (token == "sound.maxsources")
     {
         ParseOne(Parser, audio_max_sources);
@@ -1757,6 +1764,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "sound.volume.positional", EnvironmentPositionalVolume );
     export_as_text( Output, "sound.volume.ambient", EnvironmentAmbientVolume );
     export_as_text( Output, "sound.asyncload", AudioAsyncLoad );
+    export_as_text( Output, "sound.switchclatter", SwitchClatter );
     export_as_text( Output, "physicslog", WriteLogFlag );
     export_as_text( Output, "physicslog.trains", WriteTrainLogFlag );
     if( BlackBox ) {
