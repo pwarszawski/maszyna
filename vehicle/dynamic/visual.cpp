@@ -734,20 +734,111 @@ TDynamicObject::update_shake( double const Timedelta ) {
     }
 }
 
+namespace {
+
+// the track under the point Along of the Track, which may lie past one of its ends
+TTrack const *track_under( TTrack const &Track, double const Along ) {
+
+    if( Along < 0.0 ) {
+        return Track.trPrev;
+    }
+    if( Along > Track.Length() ) {
+        return Track.trNext;
+    }
+    return &Track;
+}
+
+// whether going from From to To along a track passes the point At, either way
+bool passes( double const From, double const To, double const At ) {
+
+    return ( From < At ) != ( To < At );
+}
+
+// the length of the rails counted at the point Along of the Track: 0 on a switch, which has its joints where they are; Previous where the
+// track doesn't say
+double rail_length_under( TTrack const &Track, double const Along, double const Previous ) {
+
+    auto const *under { track_under( Track, Along ) };
+    if( under == nullptr || under->fSoundDistance == -1.f ) {
+        return Previous;
+    }
+    if( under->eType == tt_Switch ) {
+        return 0.0;
+    }
+    return std::max( 0.0, static_cast<double>( under->fSoundDistance ) );
+}
+
+} // namespace
+
+bool
+TDynamicObject::passed_switch_feature( axle_sounds &Axle, TTrackFollower const &Follower, double const Offset ) {
+
+    auto const *track { Follower.GetTrack() };
+    auto const along { Follower.GetTranslation() + Follower.GetDirection() * Offset };
+    auto const *last { Axle.track };
+    auto const from { Axle.along };
+    auto const *lastunder { Axle.under };
+    Axle.track = track;
+    Axle.along = along;
+    Axle.under = ( track != nullptr ? track_under( *track, along ) : nullptr );
+    // the ends of a switch have joints: the axle has come off one track onto the next, whichever track the follower is on
+    if( Axle.under != lastunder && Axle.under != nullptr && lastunder != nullptr
+     && ( Axle.under->eType == tt_Switch || lastunder->eType == tt_Switch ) ) {
+        return true;
+    }
+    // the frog is compared along the track of the follower, so on the step the follower moves onto another one there's nothing to compare with
+    if( track == nullptr || track != last || track->eType != tt_Switch || track->SwitchExtension == nullptr ) {
+        return false;
+    }
+    auto const frog { track->clatter_frog( track->SwitchExtension->CurrentIndex ) };
+    return frog >= 0.0 && passes( from, along, frog );
+}
+
+bool
+TDynamicObject::axle_passed_rails( axle_sounds &Axle, TTrackFollower const &Follower, double const Offset, double const Move, int const Direction ) {
+
+    auto const atswitch { passed_switch_feature( Axle, Follower, Offset ) };
+    if( Axle.track == nullptr ) {
+        return false;
+    }
+    if( auto const raillength { rail_length_under( *Axle.track, Axle.along, Axle.raillength ) }; raillength != Axle.raillength ) {
+        // the axle came onto rails of another length, and their joints start where it is: with a joint right here between two jointed tracks
+        auto const atjoint { Axle.raillength > 0.0 && raillength > 0.0 };
+        Axle.raillength = raillength;
+        Axle.distance = ( Move * Direction >= 0.0 ? 0.0 : raillength );
+        return atswitch || atjoint;
+    }
+    if( Axle.raillength <= 0.0 ) {
+        return atswitch;
+    }
+    Axle.distance += Move * Direction;
+    if( Axle.distance >= 0.0 && Axle.distance <= Axle.raillength ) {
+        return atswitch;
+    }
+    Axle.distance = clamp_circular( Axle.distance, Axle.raillength );
+    return true;
+}
+
 bool
 TDynamicObject::axle_passed_joint( axle_sounds &Axle, double const Move, int const Direction ) const {
 
     // from the follower on its side of the vehicle, as the two can be on different tracks. They stand fAxleDist apart, at the bogie pivots, and
     // the offset of the axle is the place of its wheel set, so the two of a bogie come out half of ADist to either side of the pivot
     auto const &follower { Axle.offset >= 0.0 ? Axle0 : Axle1 };
-    if( auto const railphase { follower.RailPhase( Axle.offset - std::copysign( 0.5 * fAxleDist, Axle.offset ) ) }; railphase >= 0.0 ) {
+    auto const offset { Axle.offset - std::copysign( 0.5 * fAxleDist, Axle.offset ) };
+    if( auto const railphase { follower.RailPhase( offset ) }; railphase >= 0.0 ) {
         // the rails under the axle, which aren't always those under the track the vehicle is on
         auto const passed { Axle.atjoints && std::abs( railphase - Axle.distance ) > 0.5 * follower.GetTrack()->fSoundDistance };
         Axle.distance = railphase;
         Axle.atjoints = true;
-        return passed;
+        // the switches past the ends of such a track have joints of their own
+        auto const atswitch { Global.SwitchClatter && passed_switch_feature( Axle, follower, offset ) };
+        return passed || atswitch;
     }
     Axle.atjoints = false;
+    if( Global.SwitchClatter ) {
+        return axle_passed_rails( Axle, follower, offset, Move, Direction );
+    }
     Axle.distance += Move * Direction;
     if( Axle.distance >= 0 && Axle.distance <= dRailLength ) {
         return false;
